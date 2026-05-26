@@ -1,0 +1,873 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trocar Links em DOCX (Offline)</title>
+<meta name="color-scheme" content="light dark">
+<style>
+  :root { --pad: 14px; --gap: 12px; }
+  body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; margin: 0; }
+  header { padding: 18px var(--pad); border-bottom: 1px solid rgba(127,127,127,.35); }
+  main { padding: var(--pad); max-width: 1100px; margin: 0 auto; }
+  h1 { margin: 0 0 6px 0; font-size: 18px; }
+  .muted { opacity: .75; }
+  .grid { display: grid; grid-template-columns: 1fr; gap: var(--gap); }
+  @media (min-width: 980px) { .grid { grid-template-columns: 1fr 1fr; } }
+  .card { border: 1px solid rgba(127,127,127,.35); border-radius: 10px; padding: var(--pad); background: rgba(127,127,127,.06); }
+  .row { display: grid; grid-template-columns: 1fr; gap: 10px; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  input[type="file"], select, input[type="text"] { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid rgba(127,127,127,.45); background: transparent; }
+  button { padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(127,127,127,.45); background: rgba(127,127,127,.15); cursor: pointer; font-weight: 700; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .btnbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .pill { display: inline-flex; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 999px; border: 1px solid rgba(127,127,127,.35); background: rgba(127,127,127,.08); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace; font-size: 12px; }
+  textarea { width: 100%; min-height: 220px; padding: 10px; border-radius: 10px; border: 1px solid rgba(127,127,127,.45); background: transparent; }
+  .small { font-size: 12px; }
+  .ok { color: #0a7; font-weight: 700; }
+  .warn { color: #b80; font-weight: 700; }
+  .bad { color: #c33; font-weight: 700; }
+  details { border: 1px solid rgba(127,127,127,.35); border-radius: 10px; padding: 10px 12px; background: rgba(127,127,127,.05); }
+  summary { cursor: pointer; font-weight: 800; }
+  .kv { display: grid; grid-template-columns: 180px 1fr; gap: 8px 12px; margin-top: 8px; }
+  .kv div:nth-child(odd) { opacity: .75; }
+</style>
+
+<!-- Shim (opcional para compatibilidade antiga); manter antes do XLSX -->
+<script src="./vendor/shim.min.js"></script>
+<script src="./vendor/jszip.min.js"></script>
+<script src="./vendor/xlsx.full.min.js"></script>
+</head>
+<body>
+<header>
+  <h1>Trocar Links em DOCX (100% offline)</h1>
+  <div class="muted small">Entrada: planilha XLSX (mapa de links) + um ou mais DOCX. Saída: DOCX atualizados + relatórios (CSV) + log (TXT) em um ZIP.</div>
+</header>
+
+<main class="grid">
+  <section class="card">
+    <h2 style="margin:0 0 10px 0; font-size:16px;">1) Entradas</h2>
+
+    <div class="row">
+      <div>
+        <label for="xlsx">Planilha XLSX (mapeamento)</label>
+        <input id="xlsx" type="file" accept=".xlsx" />
+        <div class="muted small" style="margin-top:6px;">
+          A planilha precisa ter pelo menos: Link atual (X) e Link novo (Y) ou Link alternativo.
+        </div>
+      </div>
+
+      <div>
+        <label for="docx">Documentos DOCX (1 ou vários)</label>
+        <input id="docx" type="file" accept=".docx" multiple />
+        <div class="muted small" style="margin-top:6px;">Dica: você pode selecionar uma pasta inteira em alguns navegadores.</div>
+      </div>
+    </div>
+
+    <div style="height:12px;"></div>
+
+    <details id="mappingConfig" open>
+      <summary>Configurar colunas da planilha</summary>
+      <div class="row" style="margin-top:10px;">
+        <div class="row2">
+          <div>
+            <label for="colOld">Coluna: Link atual (X)</label>
+            <select id="colOld"></select>
+          </div>
+          <div>
+            <label for="colNew">Coluna: Link novo (Y)</label>
+            <select id="colNew"></select>
+          </div>
+        </div>
+
+        <div class="row2">
+          <div>
+            <label for="colAlt">Coluna: Link alternativo (fallback)</label>
+            <select id="colAlt"></select>
+            <div class="muted small" style="margin-top:6px;">Se o Link novo estiver vazio, usa o alternativo.</div>
+          </div>
+          <div>
+            <label for="colPage">Coluna: Página (opcional)</label>
+            <select id="colPage"></select>
+          </div>
+        </div>
+
+        <div class="row2">
+          <div>
+            <label for="sheetName">Aba (sheet) a usar</label>
+            <select id="sheetName"></select>
+          </div>
+          <div>
+            <label for="headerRow">Linha do cabeçalho</label>
+            <select id="headerRow">
+              <option value="1">1 (padrão)</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+              <option value="5">5</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </details>
+
+    <div style="height:12px;"></div>
+
+    <details open>
+      <summary>Opções de normalização e substituição</summary>
+      <div class="row" style="margin-top:10px;">
+        <div class="row2">
+          <label class="pill"><input id="optTrim" type="checkbox" checked> Trim (remover espaços)</label>
+          <label class="pill"><input id="optIgnoreHttpHttps" type="checkbox" checked> Tratar http e https como equivalentes</label>
+        </div>
+        <div class="row2">
+          <label class="pill"><input id="optIgnoreTrailingSlash" type="checkbox" checked> Ignorar barra final (/)</label>
+          <label class="pill"><input id="optCaseInsensitive" type="checkbox"> Comparação case-insensitive (cuidado)</label>
+        </div>
+        <div class="row2">
+          <label class="pill"><input id="optReplaceRawText" type="checkbox"> Substituir também URLs “cruas” no texto (modo agressivo)</label>
+          <label class="pill"><input id="optUpdateFields" type="checkbox" checked> Atualizar campos HYPERLINK (instrText)</label>
+        </div>
+        <div class="muted small">
+          Por padrão, o app troca: (a) hyperlinks reais via <span class="mono">word/_rels/*.rels</span> e (b) campos <span class="mono">HYPERLINK "..."</span>.
+          O modo agressivo faz replace bruto no XML e pode gerar falso positivo se a URL aparecer em outro contexto.
+        </div>
+      </div>
+    </details>
+
+    <div style="height:12px;"></div>
+
+    <div class="btnbar">
+      <button id="btnAnalyze" disabled>Analisar planilha</button>
+      <button id="btnRun" disabled>Processar DOCX e gerar ZIP</button>
+      <span id="status" class="pill"><span class="warn">Aguardando arquivos…</span></span>
+    </div>
+
+    <div style="height:12px;"></div>
+
+    <details>
+      <summary>Resumo do mapeamento</summary>
+      <div class="kv">
+        <div>Total linhas lidas</div><div id="sumRows" class="mono">0</div>
+        <div>Mapeamentos válidos</div><div id="sumMap" class="mono">0</div>
+        <div>Links duplicados (X)</div><div id="sumDup" class="mono">0</div>
+        <div>DOCX selecionados</div><div id="sumDocs" class="mono">0</div>
+      </div>
+      <div class="muted small" style="margin-top:10px;">
+        Regra: para cada X, usa Y se existir; senão usa alternativo (se existir).
+      </div>
+    </details>
+  </section>
+
+  <section class="card">
+    <h2 style="margin:0 0 10px 0; font-size:16px;">2) Log e resultados</h2>
+
+    <div class="row">
+      <div class="row2">
+        <div class="pill">Hyperlinks (.rels): <span id="cntRels" class="mono">0</span></div>
+        <div class="pill">Campos HYPERLINK: <span id="cntFields" class="mono">0</span></div>
+      </div>
+      <div class="row2">
+        <div class="pill">Texto visível: <span id="cntVisible" class="mono">0</span></div>
+        <div class="pill">Texto cru (agressivo): <span id="cntRaw" class="mono">0</span></div>
+      </div>
+      <div class="row2">
+        <div class="pill">Erros: <span id="cntErr" class="mono">0</span></div>
+      </div>
+    </div>
+
+    <div style="height:12px;"></div>
+
+    <label for="log">Log (tempo real)</label>
+    <textarea id="log" class="mono" readonly></textarea>
+
+    <div style="height:12px;"></div>
+    <div class="btnbar">
+      <button id="btnDownloadLast" disabled>Baixar ZIP gerado</button>
+      <button id="btnClear">Limpar</button>
+    </div>
+
+    <div class="muted small" style="margin-top:10px;">
+      O ZIP conterá: <span class="mono">/docs_atualizados</span>, <span class="mono">relatorio_resumo.csv</span>, <span class="mono">relatorio_detalhado.csv</span>, <span class="mono">erros.csv</span>, <span class="mono">log.txt</span>.
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+
+  const elXlsx = $("xlsx");
+  const elDocx = $("docx");
+  const btnAnalyze = $("btnAnalyze");
+  const btnRun = $("btnRun");
+  const btnClear = $("btnClear");
+  const btnDownloadLast = $("btnDownloadLast");
+  const status = $("status");
+
+  const colOld = $("colOld");
+  const colNew = $("colNew");
+  const colAlt = $("colAlt");
+  const colPage = $("colPage");
+  const sheetName = $("sheetName");
+  const headerRow = $("headerRow");
+
+  const optTrim = $("optTrim");
+  const optIgnoreHttpHttps = $("optIgnoreHttpHttps");
+  const optIgnoreTrailingSlash = $("optIgnoreTrailingSlash");
+  const optCaseInsensitive = $("optCaseInsensitive");
+  const optReplaceRawText = $("optReplaceRawText");
+  const optUpdateFields = $("optUpdateFields");
+
+  const sumRows = $("sumRows");
+  const sumMap = $("sumMap");
+  const sumDup = $("sumDup");
+  const sumDocs = $("sumDocs");
+
+  const cntRels = $("cntRels");
+  const cntFields = $("cntFields");
+  const cntVisible = $("cntVisible");
+  const cntRaw = $("cntRaw");
+  const cntErr = $("cntErr");
+
+  const logBox = $("log");
+
+  let workbook = null;
+  // Map oldNorm -> { oldRaw, oldNorm, newRaw, newNorm, page }
+  let mapping = null;
+  let mappingStats = { rows: 0, valid: 0, dup: 0 };
+  let lastZipBlob = null;
+
+  function setStatus(kind, text) {
+    status.innerHTML = "";
+    const span = document.createElement("span");
+    span.className = kind;
+    span.textContent = text;
+    status.appendChild(span);
+  }
+
+  function log(line) {
+    const ts = new Date().toISOString().replace("T"," ").replace("Z","");
+    logBox.value += `[${ts}] ${line}\n`;
+    logBox.scrollTop = logBox.scrollHeight;
+  }
+
+  function resetAll() {
+    workbook = null;
+    mapping = null;
+    mappingStats = { rows: 0, valid: 0, dup: 0 };
+    lastZipBlob = null;
+
+    colOld.innerHTML = "";
+    colNew.innerHTML = "";
+    colAlt.innerHTML = "";
+    colPage.innerHTML = "";
+    sheetName.innerHTML = "";
+
+    sumRows.textContent = "0";
+    sumMap.textContent = "0";
+    sumDup.textContent = "0";
+    sumDocs.textContent = String(elDocx.files?.length || 0);
+
+    cntRels.textContent = "0";
+    cntFields.textContent = "0";
+    if (cntVisible) cntVisible.textContent = "0";
+    cntRaw.textContent = "0";
+    cntErr.textContent = "0";
+
+    btnAnalyze.disabled = !elXlsx.files?.length;
+    btnRun.disabled = true;
+    btnDownloadLast.disabled = true;
+    setStatus("warn", "Aguardando arquivos…");
+    logBox.value = "";
+  }
+
+  function fillSelect(selectEl, options, includeEmptyLabel) {
+    selectEl.innerHTML = "";
+    const addOpt = (val, label) => {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = label;
+      selectEl.appendChild(opt);
+    };
+    if (includeEmptyLabel) addOpt("", "— (vazio) —");
+    for (const o of options) addOpt(o, o);
+  }
+
+  function trimOnly(url) {
+    return optTrim.checked ? String(url ?? "").trim() : String(url ?? "");
+  }
+
+  function normalizeUrl(url) {
+    let u = trimOnly(url);
+    if (!u) return "";
+
+    // Normalização APENAS para comparação (não para escrita).
+    if (optIgnoreHttpHttps.checked) {
+      u = u.replace(/^https:\/\//i, "http://");
+    }
+    if (optIgnoreTrailingSlash.checked) {
+      u = u.replace(/\/+$/, "");
+    }
+    if (optCaseInsensitive.checked) {
+      u = u.toLowerCase();
+    }
+    return u;
+  }
+
+  function looksLikeUrlText(s) {
+    const t = String(s ?? "").trim();
+    return /^https?:\/\//i.test(t) || /^www\./i.test(t);
+  }
+
+  function preserveSpacesReplace(original, replacement) {
+    const s = String(original ?? "");
+    const m1 = s.match(/^\s*/);
+    const m2 = s.match(/\s*$/);
+    const lead = m1 ? m1[0] : "";
+    const tail = m2 ? m2[0] : "";
+    const core = s.trim();
+    return lead + replacement + tail;
+  }
+
+  function buildMappingFromSheet() {
+    if (!workbook) throw new Error("Planilha não carregada.");
+
+    const shName = sheetName.value;
+    const ws = workbook.Sheets[shName];
+    if (!ws) throw new Error("Aba não encontrada: " + shName);
+
+    const hdrRow = parseInt(headerRow.value || "1", 10);
+    const data = XLSX.utils.sheet_to_json(ws, { defval: "", range: hdrRow - 1 });
+
+    mappingStats.rows = data.length;
+    const m = new Map();
+    const dup = new Set();
+
+    const keyOld = colOld.value;
+    const keyNew = colNew.value;
+    const keyAlt = colAlt.value;
+    const keyPage = colPage.value;
+
+    let valid = 0;
+
+    for (const row of data) {
+      const oldRaw = String(row[keyOld] ?? "");
+      const newRawCandidate = keyNew ? String(row[keyNew] ?? "") : "";
+      const altRawCandidate = keyAlt ? String(row[keyAlt] ?? "") : "";
+      const pageRaw = keyPage ? String(row[keyPage] ?? "") : "";
+
+      const oldNorm = normalizeUrl(oldRaw);
+      if (!oldNorm) continue;
+
+      const newRaw = trimOnly(newRawCandidate) || trimOnly(altRawCandidate);
+      const newNorm = normalizeUrl(newRaw);
+      if (!newNorm) continue;
+
+      if (m.has(oldNorm)) dup.add(oldNorm);
+      m.set(oldNorm, {
+        oldRaw: trimOnly(oldRaw),
+        oldNorm,
+        newRaw: newRaw, // <- escrito no DOCX exatamente como na planilha
+        newNorm,
+        page: trimOnly(pageRaw),
+      });
+      valid++;
+    }
+
+    mappingStats.valid = valid;
+    mappingStats.dup = dup.size;
+    mapping = m;
+
+    sumRows.textContent = String(mappingStats.rows);
+    sumMap.textContent = String(mappingStats.valid);
+    sumDup.textContent = String(mappingStats.dup);
+    sumDocs.textContent = String(elDocx.files?.length || 0);
+
+    log(`Mapeamento pronto: ${mappingStats.valid} trocas válidas (linhas lidas: ${mappingStats.rows}, duplicados: ${mappingStats.dup}).`);
+  }
+
+  function safeXmlSerialize(doc) {
+    const s = new XMLSerializer().serializeToString(doc);
+    return s.startsWith("<?xml") ? s : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>${s}`;
+  }
+
+  function replaceInRelsXml(xmlText, map, detailed, counters, relsName) {
+    const parser = new DOMParser();
+    const xml = parser.parseFromString(xmlText, "application/xml");
+    const rels = xml.getElementsByTagName("Relationship");
+
+    let changed = 0;
+    for (const rel of rels) {
+      const type = rel.getAttribute("Type") || "";
+      if (!type.includes("/hyperlink")) continue;
+
+      const target = rel.getAttribute("Target") || "";
+      if (!target) continue;
+
+      const tNorm = normalizeUrl(target);
+      const hit = map.get(tNorm);
+      if (hit && hit.newRaw) {
+        if (trimOnly(target) !== hit.newRaw) {
+          rel.setAttribute("Target", hit.newRaw);
+          changed++;
+          counters.rels++;
+          detailed.push({
+            metodo: "rels",
+            parte: relsName,
+            old: trimOnly(target),
+            old_norm: tNorm,
+            new: hit.newRaw,
+            pagina: hit.page || ""
+          });
+        }
+      }
+    }
+
+    if (changed === 0) return { xml: xmlText, changed: 0 };
+    return { xml: safeXmlSerialize(xml), changed };
+  }
+
+  function variantsForOld(oldRaw, oldNorm) {
+    const out = new Set();
+    const rawT = trimOnly(oldRaw);
+    if (rawT) out.add(rawT);
+    if (oldNorm) out.add(oldNorm);
+
+    if (optIgnoreHttpHttps.checked) {
+      if (oldNorm.startsWith("http://")) out.add(oldNorm.replace(/^http:\/\//i, "https://"));
+      if (rawT.startsWith("http://")) out.add(rawT.replace(/^http:\/\//i, "https://"));
+      if (rawT.startsWith("https://")) out.add(rawT.replace(/^https:\/\//i, "http://"));
+    }
+    if (optIgnoreTrailingSlash.checked) {
+      if (rawT && !rawT.endsWith("/")) out.add(rawT + "/");
+      if (oldNorm && !oldNorm.endsWith("/")) out.add(oldNorm + "/");
+    }
+    return Array.from(out).filter(Boolean);
+  }
+
+  function replaceHyperlinkFields(xmlText, map, detailed, counters, partName) {
+    let out = xmlText;
+    let changed = 0;
+
+    for (const [oldNorm, hit] of map.entries()) {
+      if (!hit?.newRaw) continue;
+
+      const vars = variantsForOld(hit.oldRaw, oldNorm);
+      for (const v of vars) {
+        const esc = v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const flags = optCaseInsensitive.checked ? "gi" : "g";
+        const re = new RegExp(`(HYPERLINK\\s+\")(${esc})(\")`, flags);
+
+        let local = 0;
+        out = out.replace(re, (m, a, b, c) => {
+          local++;
+          return a + hit.newRaw + c;
+        });
+
+        if (local > 0) {
+          changed += local;
+          counters.fields += local;
+          for (let i = 0; i < local; i++) {
+            detailed.push({
+              metodo: "field",
+              parte: partName,
+              old: v,
+              old_norm: normalizeUrl(v),
+              new: hit.newRaw,
+              pagina: hit.page || ""
+            });
+          }
+        }
+      }
+    }
+
+    return { xml: out, changed };
+  }
+
+  // NOVO: troca o texto exibido dentro de hyperlinks quando o texto parece URL e bate no mapeamento
+  function replaceVisibleTextInHyperlinks(xmlText, map, detailed, counters, partName) {
+    const parser = new DOMParser();
+    const xml = parser.parseFromString(xmlText, "application/xml");
+
+    // Se houver erro de parse, não mexe
+    const perr = xml.getElementsByTagName("parsererror");
+    if (perr && perr.length) return { xml: xmlText, changed: 0 };
+
+    const hyperlinks = Array.from(xml.getElementsByTagNameNS("*", "hyperlink"));
+    let changed = 0;
+
+    for (const h of hyperlinks) {
+      const texts = Array.from(h.getElementsByTagNameNS("*", "t"));
+      for (const tNode of texts) {
+        const original = tNode.textContent ?? "";
+        const trimmed = trimOnly(original);
+
+        if (!trimmed) continue;
+        if (!looksLikeUrlText(trimmed)) continue;
+
+        const n = normalizeUrl(trimmed);
+        const hit = map.get(n);
+        if (hit && hit.newRaw && trimmed !== hit.newRaw) {
+          tNode.textContent = preserveSpacesReplace(original, hit.newRaw);
+          changed++;
+          counters.visible++;
+          detailed.push({
+            metodo: "visible",
+            parte: partName,
+            old: trimmed,
+            old_norm: n,
+            new: hit.newRaw,
+            pagina: hit.page || ""
+          });
+        }
+      }
+    }
+
+    if (changed === 0) return { xml: xmlText, changed: 0 };
+    return { xml: safeXmlSerialize(xml), changed };
+  }
+
+  function replaceRawUrls(xmlText, map, detailed, counters, partName) {
+    let out = xmlText;
+    let changed = 0;
+
+    for (const [oldNorm, hit] of map.entries()) {
+      if (!hit?.newRaw) continue;
+
+      const vars = variantsForOld(hit.oldRaw, oldNorm);
+      for (const v of vars) {
+        const esc = v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const flags = optCaseInsensitive.checked ? "gi" : "g";
+        const re = new RegExp(esc, flags);
+
+        let local = 0;
+        out = out.replace(re, () => {
+          local++;
+          return hit.newRaw;
+        });
+
+        if (local > 0) {
+          changed += local;
+          counters.raw += local;
+          for (let i = 0; i < local; i++) {
+            detailed.push({
+              metodo: "raw",
+              parte: partName,
+              old: v,
+              old_norm: normalizeUrl(v),
+              new: hit.newRaw,
+              pagina: hit.page || ""
+            });
+          }
+        }
+      }
+    }
+    return { xml: out, changed };
+  }
+
+  function toCsv(rows, headers) {
+    const esc = (v) => {
+      const s = String(v ?? "");
+      if (s.includes('"') || s.includes(";") || s.includes("\n") || s.includes("\r")) {
+        return '"' + s.replace(/"/g, '""') + '"';
+      }
+      return s;
+    };
+    const lines = [];
+    lines.push(headers.map(esc).join(";"));
+    for (const r of rows) {
+      lines.push(headers.map(h => esc(r[h])).join(";"));
+    }
+    return lines.join("\n");
+  }
+
+  async function processOneDocx(file, map, options, globalCounters, detailedRows, errorRows, logLines) {
+    const counters = { rels: 0, fields: 0, visible: 0, raw: 0 };
+    try {
+      const ab = await file.arrayBuffer();
+      const zip = await JSZip.loadAsync(ab);
+      const partNames = Object.keys(zip.files);
+
+      // 1) Atualiza alvos de hyperlinks (.rels)
+      for (const name of partNames) {
+        if (!name.endsWith(".rels")) continue;
+        if (!name.startsWith("word/")) continue;
+
+        const xmlText = await zip.file(name).async("string");
+        const res = replaceInRelsXml(xmlText, map, detailedRows, counters, name);
+        if (res.changed > 0) zip.file(name, res.xml);
+      }
+
+      // 2) Atualiza texto exibido + campos HYPERLINK + (opcional) raw em XML principais
+      const xmlTargets = partNames.filter(n =>
+        n.startsWith("word/") &&
+        n.endsWith(".xml") &&
+        !n.includes("/_rels/") &&
+        (
+          n === "word/document.xml" ||
+          n.startsWith("word/header") ||
+          n.startsWith("word/footer") ||
+          n === "word/footnotes.xml" ||
+          n === "word/endnotes.xml" ||
+          n === "word/comments.xml"
+        )
+      );
+
+      for (const name of xmlTargets) {
+        let xmlText = await zip.file(name).async("string");
+        let changedLocal = 0;
+
+        // texto visível dentro de hyperlinks (seguro)
+        const vis = replaceVisibleTextInHyperlinks(xmlText, map, detailedRows, counters, name);
+        xmlText = vis.xml;
+        changedLocal += vis.changed;
+
+        if (options.updateFields) {
+          const res = replaceHyperlinkFields(xmlText, map, detailedRows, counters, name);
+          xmlText = res.xml;
+          changedLocal += res.changed;
+        }
+
+        if (options.replaceRaw) {
+          const res2 = replaceRawUrls(xmlText, map, detailedRows, counters, name);
+          xmlText = res2.xml;
+          changedLocal += res2.changed;
+        }
+
+        zip.file(name, xmlText);
+      }
+
+      const outBlob = await zip.generateAsync({ type: "blob" });
+
+      globalCounters.rels += counters.rels;
+      globalCounters.fields += counters.fields;
+      globalCounters.visible += counters.visible;
+      globalCounters.raw += counters.raw;
+
+      const total = counters.rels + counters.fields + counters.visible + counters.raw;
+      if (total === 0) {
+        log(`ATENÇÃO: ${file.name} | nenhuma troca encontrada (verifique normalização/colunas).`);
+        logLines.push(`WARN;${file.name};nenhuma_troca_encontrada`);
+      } else {
+        log(`OK: ${file.name} | rels: ${counters.rels} | visible: ${counters.visible} | fields: ${counters.fields} | raw: ${counters.raw}`);
+        logLines.push(`OK;${file.name};rels=${counters.rels};visible=${counters.visible};fields=${counters.fields};raw=${counters.raw}`);
+      }
+
+      return { ok: true, blob: outBlob, counters };
+    } catch (err) {
+      const msg = (err && err.message) ? err.message : String(err);
+      globalCounters.err++;
+      errorRows.push({ arquivo: file.name, erro: msg });
+      log(`ERRO: ${file.name} | ${msg}`);
+      logLines.push(`ERRO;${file.name};${msg}`);
+      return { ok: false, blob: null, counters };
+    }
+  }
+
+  async function runAll() {
+    if (!mapping || mapping.size === 0) {
+      log("Sem mapeamento válido. Clique em “Analisar planilha” primeiro.");
+      return;
+    }
+    const docs = Array.from(elDocx.files || []);
+    if (docs.length === 0) {
+      log("Nenhum DOCX selecionado.");
+      return;
+    }
+
+    btnRun.disabled = true;
+    btnAnalyze.disabled = true;
+    setStatus("warn", "Processando…");
+    log("Início do processamento.");
+
+    const globalCounters = { rels: 0, fields: 0, visible: 0, raw: 0, err: 0 };
+    const detailedRows = [];
+    const errorRows = [];
+    const logLines = [];
+
+    const outZip = new JSZip();
+    const outFolder = outZip.folder("docs_atualizados");
+
+    const options = {
+      replaceRaw: optReplaceRawText.checked,
+      updateFields: optUpdateFields.checked
+    };
+
+    for (const doc of docs) {
+      const res = await processOneDocx(doc, mapping, options, globalCounters, detailedRows, errorRows, logLines);
+      if (res.ok) outFolder.file(doc.name, res.blob);
+
+      cntRels.textContent = String(globalCounters.rels);
+      cntFields.textContent = String(globalCounters.fields);
+      if (cntVisible) cntVisible.textContent = String(globalCounters.visible);
+      cntRaw.textContent = String(globalCounters.raw);
+      cntErr.textContent = String(globalCounters.err);
+    }
+
+    const resumoRows = [{
+      arquivos_processados: docs.length,
+      mapeamentos_validos: mapping.size,
+      trocas_rels: globalCounters.rels,
+      trocas_texto_visivel: globalCounters.visible,
+      trocas_campos: globalCounters.fields,
+      trocas_texto_cru: globalCounters.raw,
+      erros: globalCounters.err
+    }];
+
+    outZip.file("relatorio_resumo.csv", toCsv(resumoRows, Object.keys(resumoRows[0])));
+    outZip.file("relatorio_detalhado.csv", toCsv(detailedRows, ["metodo","parte","old","old_norm","new","pagina"]));
+    outZip.file("erros.csv", toCsv(errorRows, ["arquivo","erro"]));
+    outZip.file("log.txt", logLines.join("\n"));
+    outZip.file("manifest.json", JSON.stringify({
+      generated_at: new Date().toISOString(),
+      docs: docs.map(d => d.name),
+      mapping_count: mapping.size,
+      options
+    }, null, 2));
+
+    lastZipBlob = await outZip.generateAsync({ type: "blob" });
+    btnDownloadLast.disabled = false;
+
+    if (globalCounters.err === 0) setStatus("ok", "Concluído sem erros.");
+    else setStatus("warn", `Concluído com ${globalCounters.err} erro(s).`);
+
+    log("Processamento finalizado. Você já pode baixar o ZIP.");
+    btnAnalyze.disabled = false;
+    btnRun.disabled = false;
+  }
+
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+
+  async function analyzeXlsx() {
+    const f = elXlsx.files && elXlsx.files[0];
+    if (!f) return;
+
+    setStatus("warn", "Lendo XLSX…");
+    log(`Carregando planilha: ${f.name}`);
+
+    try {
+      const ab = await f.arrayBuffer();
+      workbook = XLSX.read(ab, { type: "array" });
+
+      const sheets = workbook.SheetNames || [];
+      if (sheets.length === 0) throw new Error("Planilha sem abas.");
+
+      const ws0 = workbook.Sheets[sheets[0]];
+      fillSelect(sheetName, sheets, false);
+      sheetName.value = sheets[0];
+
+      const ws = workbook.Sheets[sheetName.value];
+      const hdrRow = parseInt(headerRow.value || "1", 10);
+
+      const range = XLSX.utils.decode_range(ws["!ref"]);
+      const r = hdrRow - 1;
+      const headers = [];
+      for (let c = range.s.c; c <= range.e.c; c++) {
+        const addr = XLSX.utils.encode_cell({ r, c });
+        const cell = ws[addr];
+        const v = cell ? String(cell.v ?? "").trim() : "";
+        if (v) headers.push(v);
+      }
+
+      if (headers.length === 0) throw new Error("Não encontrei cabeçalhos. Ajuste “Linha do cabeçalho”.");
+
+      fillSelect(colOld, headers, false);
+      fillSelect(colNew, headers, true);
+      fillSelect(colAlt, headers, true);
+      fillSelect(colPage, headers, true);
+
+      const pick = (cands) => headers.find(h => cands.some(c => h.toLowerCase() === c)) || headers[0];
+      colOld.value = pick(["old","old_link","link_antigo","url_antiga","link x","x","atual","link atual"]);
+      colNew.value = headers.find(h => ["new","new_link","link_novo","url_nova","link y","y","novo","link novo"].includes(h.toLowerCase())) || "";
+      colAlt.value = headers.find(h => ["alt","alt_link","link_alternativo","url_alternativa","fallback","alternativo"].includes(h.toLowerCase())) || "";
+      colPage.value = headers.find(h => ["page","pagina","página","pg"].includes(h.toLowerCase())) || "";
+
+      buildMappingFromSheet();
+
+      btnRun.disabled = !(elDocx.files && elDocx.files.length > 0 && mapping && mapping.size > 0);
+      setStatus("ok", "Planilha analisada.");
+    } catch (err) {
+      const msg = (err && err.message) ? err.message : String(err);
+      log("ERRO ao analisar XLSX: " + msg);
+      setStatus("bad", "Erro ao analisar XLSX.");
+    }
+  }
+
+  function refreshButtons() {
+    btnAnalyze.disabled = !(elXlsx.files && elXlsx.files.length > 0);
+    sumDocs.textContent = String(elDocx.files?.length || 0);
+    btnRun.disabled = !(mapping && mapping.size > 0 && elDocx.files && elDocx.files.length > 0);
+  }
+
+  elXlsx.addEventListener("change", () => {
+    workbook = null;
+    mapping = null;
+    lastZipBlob = null;
+    log("Planilha selecionada. Clique em “Analisar planilha”.");
+    refreshButtons();
+    btnDownloadLast.disabled = true;
+    setStatus("warn", "Planilha pronta para análise.");
+  });
+
+  elDocx.addEventListener("change", () => {
+    sumDocs.textContent = String(elDocx.files?.length || 0);
+    refreshButtons();
+    if (elDocx.files?.length) log(`DOCX selecionados: ${elDocx.files.length}`);
+  });
+
+  sheetName.addEventListener("change", () => {
+    if (!workbook) return;
+    try {
+      buildMappingFromSheet();
+      refreshButtons();
+    } catch (err) {
+      log("Erro ao reconstruir mapeamento: " + (err?.message || String(err)));
+    }
+  });
+
+  headerRow.addEventListener("change", () => {
+    if (!elXlsx.files?.length) return;
+    analyzeXlsx();
+  });
+
+  for (const el of [colOld, colNew, colAlt, colPage, optTrim, optIgnoreHttpHttps, optIgnoreTrailingSlash, optCaseInsensitive]) {
+    el.addEventListener("change", () => {
+      if (!workbook) return;
+      try {
+        buildMappingFromSheet();
+        refreshButtons();
+      } catch (err) {
+        log("Erro ao reconstruir mapeamento: " + (err?.message || String(err)));
+      }
+    });
+  }
+
+  btnAnalyze.addEventListener("click", analyzeXlsx);
+  btnRun.addEventListener("click", runAll);
+
+  btnDownloadLast.addEventListener("click", () => {
+    if (!lastZipBlob) return;
+    downloadBlob(lastZipBlob, "docs_atualizados_e_relatorios.zip");
+  });
+
+  btnClear.addEventListener("click", resetAll);
+
+  resetAll();
+})();
+</script>
+
+
+</body>
+</html>
